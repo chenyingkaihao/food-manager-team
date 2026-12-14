@@ -18,6 +18,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 from pathlib import Path
 
 from models import Dish
@@ -126,6 +127,24 @@ def backup_path(path: Path = DATA_FILE) -> Path:
     return path.with_name(path.name + ".prev")
 
 
+def _replace_with_retry(src: str, dst: Path, attempts: int = 20) -> None:
+    """把临时文件换成目标文件，Windows 上带重试。
+
+    os.replace 在 POSIX 上是纯原子的，但在 Windows 上，如果目标文件正好被
+    另一个进程/线程打开着，会抛 PermissionError(13)。多个线程同时保存时
+    就会撞上这个窗口。这里短暂重试几十毫秒即可跨过，语义仍然是原子替换
+    （临时文件始终是完整的，失败也只是这次替换没生效，不会写坏目标文件）。
+    """
+    for i in range(attempts):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if i == attempts - 1:
+                raise
+            time.sleep(0.01)
+
+
 def save_dishes(dishes: list[Dish], path: Path = DATA_FILE, *, keep_backup: bool = False) -> None:
     """list[Dish] → 文件（原子写入）。
 
@@ -161,7 +180,7 @@ def save_dishes(dishes: list[Dish], path: Path = DATA_FILE, *, keep_backup: bool
             json.dump(data, file, ensure_ascii=False, indent=2)
             file.flush()
             os.fsync(file.fileno())  # 强制把缓冲区数据刷到磁盘
-        os.replace(tmp_name, path)  # 原子替换
+        _replace_with_retry(tmp_name, path)  # 原子替换（Windows 上带重试）
     except BaseException:
         # 任何一步失败，都要把临时文件清掉，别在目录里留垃圾
         if os.path.exists(tmp_name):

@@ -6,7 +6,7 @@
 
 import unittest
 
-from models import MAX_DESC_LEN, MAX_NAME_LEN, MAX_PRICE, Dish
+from models import CATEGORIES, MAX_DESC_LEN, MAX_NAME_LEN, MAX_PRICE, Dish
 
 
 def make_dish(**overrides) -> Dish:
@@ -14,7 +14,7 @@ def make_dish(**overrides) -> Dish:
     data = dict(
         id=1,
         name="麻婆豆腐",
-        category="川菜",
+        category="Sichuan",
         price=28.0,
         spicy=2,
         rating=4.8,
@@ -36,7 +36,7 @@ class TestDishValid(unittest.TestCase):
         self.assertEqual(dish.price, 28.0)
 
     def test_可选字段有默认值(self):
-        dish = Dish(1, "白切鸡", "粤菜", 48)
+        dish = Dish(1, "白切鸡", "Cantonese", 48)
         self.assertEqual(dish.spicy, 0)
         self.assertEqual(dish.rating, 5.0)
         self.assertTrue(dish.available)
@@ -44,9 +44,9 @@ class TestDishValid(unittest.TestCase):
         self.assertEqual(dish.desc, "")
 
     def test_菜名和分类会自动去首尾空格(self):
-        dish = make_dish(name="  麻婆豆腐  ", category=" 川菜 ")
+        dish = make_dish(name="  麻婆豆腐  ", category=" Sichuan ")
         self.assertEqual(dish.name, "麻婆豆腐")
-        self.assertEqual(dish.category, "川菜")
+        self.assertEqual(dish.category, "Sichuan")
 
     def test_价格四舍五入到分(self):
         self.assertEqual(make_dish(price=28.456).price, 28.46)
@@ -64,7 +64,7 @@ class TestDishValid(unittest.TestCase):
         self.assertEqual(dish, restored)  # dataclass 自动生成了 __eq__
 
     def test_from_dict_缺少可选字段时用默认值(self):
-        dish = Dish.from_dict({"id": 7, "name": "酸梅汤", "category": "饮品", "price": 8})
+        dish = Dish.from_dict({"id": 7, "name": "酸梅汤", "category": "Drinks", "price": 8})
         self.assertEqual(dish.spicy, 0)
         self.assertEqual(dish.rating, 5.0)
         self.assertTrue(dish.available)
@@ -87,6 +87,16 @@ class TestDishValid(unittest.TestCase):
         dish = make_dish(name="菜" * MAX_NAME_LEN, desc="x" * MAX_DESC_LEN)
         self.assertEqual(len(dish.name), MAX_NAME_LEN)
         self.assertEqual(len(dish.desc), MAX_DESC_LEN)
+
+
+    def test_白名单里的每个分类都能创建(self):
+        for category in CATEGORIES:
+            with self.subTest(category=category):
+                self.assertEqual(make_dish(category=category).category, category)
+
+    def test_分类前后空格会被去掉后再校验(self):
+        # 去空格发生在白名单判断之前，所以 "  Hunan " 应当合法
+        self.assertEqual(make_dish(category="  Hunan  ").category, "Hunan")
 
 
 class TestDishInvalid(unittest.TestCase):
@@ -114,6 +124,14 @@ class TestDishInvalid(unittest.TestCase):
             with self.subTest(label=label):
                 with self.assertRaises(ValueError):
                     make_dish(**overrides)
+
+    def test_分类必须在白名单里(self):
+        # 拼错的分类不会被静默接受：统计和筛选依赖分类是封闭集合
+        for bad in ["Sichuanese", "sichuan", "SICHUAN", " Sichuanese"]:
+            with self.subTest(category=bad):
+                with self.assertRaises(ValueError):
+                    make_dish(category=bad)
+
 
     def test_from_dict_缺少必填字段会抛_KeyError(self):
         with self.assertRaises(KeyError):

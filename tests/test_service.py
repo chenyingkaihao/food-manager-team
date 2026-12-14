@@ -24,10 +24,10 @@ from service import (
 def make_dishes() -> list[Dish]:
     """每次调用都返回一份全新的数据，避免测试之间互相污染。"""
     return [
-        Dish(1, "麻婆豆腐", "川菜", 28, 2, 4.8, True, ["下饭", "招牌"], "麻辣鲜香"),
-        Dish(2, "白切鸡", "粤菜", 48, 0, 4.5, True, ["清淡"], "皮爽肉滑"),
-        Dish(3, "剁椒鱼头", "湘菜", 68, 3, 4.6, False, ["招牌"], "鲜辣"),
-        Dish(4, "Tiramisu", "西餐", 26, 0, 4.8, True, ["Dessert"], "coffee"),
+        Dish(1, "麻婆豆腐", "Sichuan", 28, 2, 4.8, True, ["下饭", "招牌"], "麻辣鲜香"),
+        Dish(2, "白切鸡", "Cantonese", 48, 0, 4.5, True, ["清淡"], "皮爽肉滑"),
+        Dish(3, "剁椒鱼头", "Hunan", 68, 3, 4.6, False, ["招牌"], "鲜辣"),
+        Dish(4, "Tiramisu", "Western", 26, 0, 4.8, True, ["Dessert"], "coffee"),
     ]
 
 
@@ -57,21 +57,21 @@ class TestFindById(unittest.TestCase):
 class TestAddUpdateDelete(unittest.TestCase):
     def test_添加不会修改原列表(self):
         dishes = make_dishes()
-        new_dish = Dish(5, "酸梅汤", "饮品", 8)
+        new_dish = Dish(5, "酸梅汤", "Drinks", 8)
         result = add_dish(dishes, new_dish)
         self.assertEqual(len(result), 5)
         self.assertEqual(len(dishes), 4)  # 原列表保持 4 条，纯函数
 
     def test_按_id_更新且保持顺序(self):
         dishes = make_dishes()
-        updated = Dish(2, "白切鸡", "粤菜", 52, 0, 4.6, True, ["清淡"], "涨价了")
+        updated = Dish(2, "白切鸡", "Cantonese", 52, 0, 4.6, True, ["清淡"], "涨价了")
         result = update_dish(dishes, updated)
         self.assertEqual([d.id for d in result], [1, 2, 3, 4])
         self.assertEqual(result[1].price, 52)
 
     def test_更新不存在的_id_不改变任何数据(self):
         dishes = make_dishes()
-        result = update_dish(dishes, Dish(99, "幽灵菜", "其他", 10))
+        result = update_dish(dishes, Dish(99, "幽灵菜", "Other", 10))
         self.assertEqual([d.id for d in result], [1, 2, 3, 4])
 
     def test_删除指定_id(self):
@@ -88,7 +88,7 @@ class TestFilter(unittest.TestCase):
         self.assertEqual(len(filter_dishes(make_dishes())), 4)
 
     def test_按分类筛选(self):
-        result = filter_dishes(make_dishes(), category="川菜")
+        result = filter_dishes(make_dishes(), category="Sichuan")
         self.assertEqual([d.id for d in result], [1])
 
     def test_价格区间边界包含等于(self):
@@ -103,12 +103,12 @@ class TestFilter(unittest.TestCase):
                          [1, 2, 4])
 
     def test_多条件组合(self):
-        result = filter_dishes(make_dishes(), category="粤菜", max_price=50, available_only=True)
+        result = filter_dishes(make_dishes(), category="Cantonese", max_price=50, available_only=True)
         self.assertEqual([d.id for d in result], [2])
 
     def test_条件互不满足时返回空列表(self):
         # 条件各自合法、只是没有菜同时满足 —— 这种情况仍然返回空列表
-        result = filter_dishes(make_dishes(), category="湘菜", available_only=True)
+        result = filter_dishes(make_dishes(), category="Hunan", available_only=True)
         self.assertEqual(result, [])
 
     def test_价格区间填反时改为抛异常(self):
@@ -132,7 +132,7 @@ class TestSearch(unittest.TestCase):
         self.assertEqual([d.id for d in search_dishes(make_dishes(), "招牌")], [1, 3])
 
     def test_按分类匹配(self):
-        self.assertEqual([d.id for d in search_dishes(make_dishes(), "粤菜")], [2])
+        self.assertEqual([d.id for d in search_dishes(make_dishes(), "Cantonese")], [2])
 
     def test_英文不分大小写(self):
         for keyword in ("Tiramisu", "tiramisu", "TIRAMISU"):
@@ -140,8 +140,8 @@ class TestSearch(unittest.TestCase):
                 self.assertEqual([d.id for d in search_dishes(make_dishes(), keyword)], [4])
 
     def test_多个关键字必须全部命中(self):
-        self.assertEqual([d.id for d in search_dishes(make_dishes(), "川菜 豆腐")], [1])
-        self.assertEqual(search_dishes(make_dishes(), "川菜 白切鸡"), [])
+        self.assertEqual([d.id for d in search_dishes(make_dishes(), "Sichuan 豆腐")], [1])
+        self.assertEqual(search_dishes(make_dishes(), "Sichuan 白切鸡"), [])
 
     def test_空关键字返回空列表(self):
         self.assertEqual(search_dishes(make_dishes(), ""), [])
@@ -172,9 +172,9 @@ class TestSort(unittest.TestCase):
 
     def test_按名称排序(self):
         dishes = [
-            Dish(1, "Banana", "水果", 5),
-            Dish(2, "Apple", "水果", 4),
-            Dish(3, "Cherry", "水果", 6),
+            Dish(1, "Banana", "Snacks", 5),
+            Dish(2, "Apple", "Snacks", 4),
+            Dish(3, "Cherry", "Snacks", 6),
         ]
         self.assertEqual([d.id for d in sort_dishes(dishes, by="name")], [2, 1, 3])
 
@@ -204,11 +204,11 @@ class TestStats(unittest.TestCase):
 
     def test_分类数量不同时多的排前面(self):
         dishes = [
-            Dish(1, "A", "川菜", 10),
-            Dish(2, "B", "川菜", 10),
-            Dish(3, "C", "粤菜", 10),
+            Dish(1, "A", "Sichuan", 10),
+            Dish(2, "B", "Sichuan", 10),
+            Dish(3, "C", "Cantonese", 10),
         ]
-        self.assertEqual(list(stats(dishes)["by_category"].items()), [("川菜", 2), ("粤菜", 1)])
+        self.assertEqual(list(stats(dishes)["by_category"].items()), [("Sichuan", 2), ("Cantonese", 1)])
 
     def test_评分最高只取三道且按评分降序(self):
         data = stats(make_dishes())
@@ -291,7 +291,7 @@ class TestSearchAdvanced(unittest.TestCase):
         self.assertEqual([d.id for d in search_dishes(make_dishes(), "辣 -鲜辣")], [1])
 
     def test_只写排除词时返回没被排除的全部(self):
-        self.assertEqual([d.id for d in search_dishes(make_dishes(), "-粤菜")], [1, 3, 4])
+        self.assertEqual([d.id for d in search_dishes(make_dishes(), "-Cantonese")], [1, 3, 4])
 
     def test_排除词全命中时返回空(self):
         self.assertEqual(search_dishes(make_dishes(), "招牌 -招牌"), [])

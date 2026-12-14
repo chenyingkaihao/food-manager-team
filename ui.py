@@ -253,7 +253,7 @@ def ask_float(prompt: str, default: float | None = None,
 
 
 def ask_category(default: str = "") -> str:
-    """选分类：可以输序号，也可以直接输名称（允许自定义分类）。"""
+    """选分类：可以输序号，也可以直接输名称（名称必须在白名单里）。"""
     print("  Categories: " + " / ".join(f"{i}.{c}" for i, c in enumerate(CATEGORIES, 1)))
     raw = input("  Category (number or name, Enter for default): ").strip()
     if not raw:
@@ -262,7 +262,7 @@ def ask_category(default: str = "") -> str:
         index = int(raw)
         if 1 <= index <= len(CATEGORIES):
             return CATEGORIES[index - 1]
-        warn(f"Index out of range, using custom category: {raw}")
+        warn(f"Index out of range (1-{len(CATEGORIES)}), please try again.")
     return raw
 
 
