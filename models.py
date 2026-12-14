@@ -59,10 +59,17 @@ class Dish:
         if not self.name:
             raise ValueError("name cannot be empty")
 
-        # --- 分类：同样去空格，不能为空 ---
+        # --- 分类：先去掉首尾空格，再检查是不是白名单里的值 ---
+        # 只判空不够：把 "Hunan" 敲成 "Hunanese"，统计、筛选、排序各自会多出
+        # 一个只有一条数据的“分类”，肉眼很难发现。这里直接拒绝，错误在录入时就暴露。
+        # 大小写敏感是刻意的：CATEGORIES 是程序内部常量，不是用户自由输入的文本。
         self.category = str(self.category).strip()
         if not self.category:
             raise ValueError("category cannot be empty")
+        if self.category not in CATEGORIES:
+            raise ValueError(
+                f"category must be one of {', '.join(CATEGORIES)}, got {self.category!r}"
+            )
 
         # --- 价格：必须是正数，且保留两位小数（金额精确到分）---
         if isinstance(self.price, bool) or not isinstance(self.price, (int, float)):
