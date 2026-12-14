@@ -341,5 +341,22 @@ class TestEmptyData(unittest.TestCase):
                 self.assertEqual(search_dishes(make_dishes(), keyword), [])
 
 
+class TestSearchExcludeCaseInsensitive(unittest.TestCase):
+    """排除词和普通词一样走 casefold()，大小写不该影响结果。"""
+
+    def test_排除词不区分大小写(self):
+        # Tiramisu 的 name 是 Tiramisu、tags 是 Dessert
+        for keyword in ("-Tiramisu", "-TIRAMISU", "-tiramisu"):
+            with self.subTest(keyword=keyword):
+                self.assertEqual([d.id for d in search_dishes(make_dishes(), keyword)], [1, 2, 3])
+
+    def test_排除词与包含词混用时两边都走大小写折叠(self):
+        # 大写包含词 + 大写排除词，应等价于全小写版本
+        self.assertEqual(
+            [d.id for d in search_dishes(make_dishes(), "SICHUAN -白切鸡")],
+            [d.id for d in search_dishes(make_dishes(), "sichuan -白切鸡")],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
