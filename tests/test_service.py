@@ -253,6 +253,12 @@ class TestFilterByRating(unittest.TestCase):
             make_dishes(), min_rating=4.6, available_only=True)]
         self.assertEqual(ids, [1, 4])
 
+    def test_评分下限与价格上限同时生效(self):
+        # 4.6 分以上：1/3/4；再限价格不超过 48：3 号 68 元被剔除。
+        # 两个条件都是闭区间，边界上的 2 号因为 4.5 分低于下限，不进结果。
+        ids = [d.id for d in filter_dishes(make_dishes(), min_rating=4.6, max_price=48)]
+        self.assertEqual(ids, [1, 4])
+
 
 class TestFilterArgumentCheck(unittest.TestCase):
     """参数写错要立刻报错，不能静默返回空列表。"""
@@ -309,6 +315,47 @@ class TestSearchAdvanced(unittest.TestCase):
         from service import _split_terms
 
         self.assertEqual(_split_terms('a "b c'), ["a", "b c"])
+
+
+class TestEmptyData(unittest.TestCase):
+    """数据为空时四个查询入口都必须安全返回，不能抛异常。"""
+
+    def test_空列表上搜索返回空列表(self):
+        self.assertEqual(search_dishes([], "豆腐"), [])
+
+    def test_空列表上筛选返回空列表(self):
+        self.assertEqual(filter_dishes([], category="Sichuan", min_price=10), [])
+
+    def test_空列表上排序返回空列表(self):
+        self.assertEqual(sort_dishes([], by="price"), [])
+
+    def test_空列表上统计不报错(self):
+        data = stats([])
+        self.assertEqual(data["count"], 0)
+        self.assertEqual(data["by_category"], {})
+
+    def test_搜索词里没有有效内容时返回空(self):
+        # 纯空格、纯引号、多个减号：都不该被当成关键字去匹配
+        for keyword in ("   ", '""', '- -'):
+            with self.subTest(keyword=keyword):
+                self.assertEqual(search_dishes(make_dishes(), keyword), [])
+
+
+class TestSearchExcludeCaseInsensitive(unittest.TestCase):
+    """排除词和普通词一样走 casefold()，大小写不该影响结果。"""
+
+    def test_排除词不区分大小写(self):
+        # Tiramisu 的 name 是 Tiramisu、tags 是 Dessert
+        for keyword in ("-Tiramisu", "-TIRAMISU", "-tiramisu"):
+            with self.subTest(keyword=keyword):
+                self.assertEqual([d.id for d in search_dishes(make_dishes(), keyword)], [1, 2, 3])
+
+    def test_排除词与包含词混用时两边都走大小写折叠(self):
+        # 大写包含词 + 大写排除词，应等价于全小写版本
+        self.assertEqual(
+            [d.id for d in search_dishes(make_dishes(), "SICHUAN -白切鸡")],
+            [d.id for d in search_dishes(make_dishes(), "sichuan -白切鸡")],
+        )
 
 
 if __name__ == "__main__":
