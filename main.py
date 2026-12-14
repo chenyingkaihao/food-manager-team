@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from functools import partial
 from pathlib import Path
 
@@ -25,6 +26,24 @@ import ui
 # 版本号集中在这里：以前 ui.print_banner 里写死一个 "v1.4"，
 # 改版本要记得改两处，早晚忘一处。现在 ui 只负责显示，号码由入口给。
 VERSION = "1.5"
+
+
+def _configure_console_encoding() -> None:
+    """把标准输出切到 UTF-8。
+
+    Windows 的 GBK 控制台（尤其是重定向到管道时）遇到 `¥` 这类字符会抛
+    UnicodeEncodeError 直接打断程序 —— 表格打了一半就崩。这里统一改成
+    UTF-8；改不动就退化成替换字符，宁可显示成 `?` 也不要崩。
+    """
+    for stream_name in ("stdout", "stderr"):
+        stream = getattr(sys, stream_name, None)
+        encoding = (getattr(stream, "encoding", "") or "").lower().replace("-", "")
+        if encoding in ("", "utf8"):
+            continue
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
+        except (AttributeError, ValueError):
+            pass
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -49,6 +68,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> None:
+    _configure_console_encoding()
     args = parse_args(argv)
 
     # 启动第一行就告诉用户数据到底存在哪儿：出问题时不用猜程序读的是哪个文件
