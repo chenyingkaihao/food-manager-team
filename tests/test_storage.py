@@ -19,8 +19,8 @@ BASE = Path(__file__).resolve().parent / "_tmp"
 
 def make_dishes() -> list[Dish]:
     return [
-        Dish(1, "麻婆豆腐", "川菜", 28, 2, 4.8, True, ["下饭"], "麻辣"),
-        Dish(2, "白切鸡", "粤菜", 48, 0, 4.5, True, ["清淡"], ""),
+        Dish(1, "麻婆豆腐", "Sichuan", 28, 2, 4.8, True, ["下饭"], "麻辣"),
+        Dish(2, "白切鸡", "Cantonese", 48, 0, 4.5, True, ["清淡"], ""),
     ]
 
 
@@ -93,7 +93,7 @@ class TestStorage(unittest.TestCase):
         self.assertEqual(len(loaded), len(storage.SEED_DISHES))
 
     def test_单条坏数据只跳过那一条(self):
-        good = {"id": 1, "name": "好菜", "category": "川菜", "price": 10}
+        good = {"id": 1, "name": "好菜", "category": "Sichuan", "price": 10}
         bad = {"id": 2, "name": "坏菜"}  # 缺 category/price
         self.path.parent.mkdir(parents=True)
         self.path.write_text(json.dumps([good, bad], ensure_ascii=False), encoding="utf-8")
@@ -123,6 +123,57 @@ class TestStorage(unittest.TestCase):
         csv_path = BASE / "empty.csv"
         storage.export_csv([], csv_path)
         self.assertEqual(len(csv_path.read_text(encoding="utf-8-sig").splitlines()), 1)
+
+
+    # ---------- 边界：空文件 / 半截 JSON / 并发写 ----------
+
+    def test_空文件视为坏数据并备份(self):
+        self.path.parent.mkdir(parents=True)
+        self.path.write_text("", encoding="utf-8")
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            loaded = storage.load_dishes(self.path)
+
+        self.assertEqual(len(loaded), len(storage.SEED_DISHES))
+        backup = self.path.with_name(self.path.name + ".bak")
+        self.assertTrue(backup.exists())
+        self.assertEqual(backup.read_text(encoding="utf-8"), "")
+
+    def test_半截_JSON_备份后重建(self):
+        self.path.parent.mkdir(parents=True)
+        whole = json.dumps([d.to_dict() for d in make_dishes()], ensure_ascii=False)
+        self.path.write_text(whole[:-10], encoding="utf-8")  # 模拟写入中途断电
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            loaded = storage.load_dishes(self.path)
+
+        self.assertEqual(len(loaded), len(storage.SEED_DISHES))
+        self.assertTrue(self.path.with_name(self.path.name + ".bak").exists())
+
+    def test_并发保存后文件仍是完整_JSON(self):
+        import threading
+
+        self.path.parent.mkdir(parents=True)
+        dishes = make_dishes()
+        errors: list[BaseException] = []
+
+        def worker() -> None:
+            try:
+                for _ in range(20):
+                    storage.save_dishes(dishes, self.path)
+            except BaseException as exc:  # 线程里的异常不会自动冒泡，手动收集
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        self.assertEqual(errors, [], f"并发保存抛了异常：{errors}")
+        rows = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual([row["name"] for row in rows], [d.name for d in dishes])
+        self.assertEqual(list(self.path.parent.glob("*.tmp")), [])
 
 
 if __name__ == "__main__":
