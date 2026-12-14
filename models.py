@@ -26,6 +26,14 @@ CATEGORIES: tuple[str, ...] = (
     "Other",
 )
 
+# 校验上限。三个值都放在模型层，理由是「合法边界」属于数据规则，
+# 不属于界面：以后换成网页或导入 CSV，同一套上限照样生效。
+#   - 价格上限防手滑（把 28 打成 280000）；
+#   - 名称/简介上限防超长文本把终端表格撑乱（表格列宽是固定的）。
+MAX_PRICE: float = 9999.0
+MAX_NAME_LEN: int = 60
+MAX_DESC_LEN: int = 200
+
 
 @dataclass
 class Dish:
@@ -58,6 +66,10 @@ class Dish:
         self.name = str(self.name).strip()
         if not self.name:
             raise ValueError("name cannot be empty")
+        if len(self.name) > MAX_NAME_LEN:
+            raise ValueError(
+                f"name must be at most {MAX_NAME_LEN} characters, got {len(self.name)}"
+            )
 
         # --- 分类：同样去空格，不能为空 ---
         self.category = str(self.category).strip()
@@ -69,6 +81,8 @@ class Dish:
             raise ValueError(f"price must be a number, got {self.price!r}")
         if self.price <= 0:
             raise ValueError(f"price must be greater than 0, got {self.price}")
+        if self.price > MAX_PRICE:
+            raise ValueError(f"price must be at most {MAX_PRICE}, got {self.price}")
         self.price = round(float(self.price), 2)
 
         # --- 辣度：只能在 0~3 这四档里 ---
@@ -82,10 +96,31 @@ class Dish:
             raise ValueError(f"rating must be between 1.0 and 5.0, got {self.rating}")
         self.rating = round(float(self.rating), 1)
 
-        # --- 标签：保证一定是「字符串列表」，顺手去掉空标签 ---
+        # --- 标签：保证一定是「字符串列表」，去空、去重（大小写不敏感）---
+        # 为什么要去重：标签是模糊搜索的来源，["tofu", "Tofu"] 会让
+        # 同一道菜在按标签统计时被算两次，而且编辑界面里看着像 bug。
+        # 保留「第一次出现的写法」，因为那是用户当初输入的样子。
         if not isinstance(self.tags, (list, tuple)):
             raise ValueError("tags must be a list")
-        self.tags = [str(tag).strip() for tag in self.tags if str(tag).strip()]
+        seen: set[str] = set()
+        unique_tags: list[str] = []
+        for tag in self.tags:
+            cleaned = str(tag).strip()
+            if not cleaned:
+                continue
+            key = cleaned.casefold()  # casefold 比 lower 对非英文字符更彻底
+            if key in seen:
+                continue
+            seen.add(key)
+            unique_tags.append(cleaned)
+        self.tags = unique_tags
+
+        # --- 简介：去首尾空格、限制长度（表格里放不下太长的文字）---
+        self.desc = str(self.desc).strip()
+        if len(self.desc) > MAX_DESC_LEN:
+            raise ValueError(
+                f"desc must be at most {MAX_DESC_LEN} characters, got {len(self.desc)}"
+            )
 
     def to_dict(self) -> dict[str, Any]:
         """转成普通字典，方便 json.dump 序列化。"""

@@ -124,6 +124,41 @@ class TestStorage(unittest.TestCase):
         storage.export_csv([], csv_path)
         self.assertEqual(len(csv_path.read_text(encoding="utf-8-sig").splitlines()), 1)
 
+    # ---------- 上一版备份（keep_backup） ----------
+
+    def test_默认保存不生成备份文件(self):
+        storage.save_dishes(make_dishes(), self.path)
+        storage.save_dishes(make_dishes(), self.path)
+        self.assertFalse(storage.backup_path(self.path).exists())
+
+    def test_开启备份后生成_prev_文件(self):
+        storage.save_dishes(make_dishes(), self.path)
+        storage.save_dishes(make_dishes()[:1], self.path, keep_backup=True)
+        self.assertTrue(storage.backup_path(self.path).exists())
+        self.assertEqual(storage.backup_path(self.path).name, "dishes.json.prev")
+
+    def test_备份里是上一版内容而不是当前内容(self):
+        old = make_dishes()                     # 2 条
+        new = make_dishes()[:1]                 # 1 条
+        storage.save_dishes(old, self.path)
+        storage.save_dishes(new, self.path, keep_backup=True)
+
+        current = json.loads(self.path.read_text(encoding="utf-8"))
+        previous = json.loads(storage.backup_path(self.path).read_text(encoding="utf-8"))
+        self.assertEqual(len(current), 1)
+        self.assertEqual(len(previous), 2)      # 关键：备份是覆盖之前的那一份
+
+    def test_第一次保存时没有旧文件就不生成备份(self):
+        storage.save_dishes(make_dishes(), self.path, keep_backup=True)
+        self.assertFalse(storage.backup_path(self.path).exists())
+
+    def test_连续备份只保留一份_prev(self):
+        storage.save_dishes(make_dishes(), self.path)
+        for _ in range(3):
+            storage.save_dishes(make_dishes(), self.path, keep_backup=True)
+        leftovers = sorted(p.name for p in self.path.parent.iterdir())
+        self.assertEqual(leftovers, ["dishes.json", "dishes.json.prev"])
+
 
 if __name__ == "__main__":
     unittest.main()
