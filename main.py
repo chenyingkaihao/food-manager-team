@@ -5,19 +5,59 @@
 不写业务规则 —— 业务规则在 service.py，数据怎么存归 storage.py。
 
 这叫「组装」：main 是唯一知道 storage 和 ui 都存在的文件。
+
+命令行参数（`python main.py --help` 看全部）：
+  --data PATH   指定数据文件，默认 data/dishes.json。
+                演示时想用一份干净的测试数据，就 `--data data/demo.json`，
+                不会动到正式那本账。
+  --version     只打印版本号然后退出。
 """
+
+from __future__ import annotations
+
+import argparse
+from functools import partial
+from pathlib import Path
 
 import storage
 import ui
 
+# 版本号集中在这里：以前 ui.print_banner 里写死一个 "v1.4"，
+# 改版本要记得改两处，早晚忘一处。现在 ui 只负责显示，号码由入口给。
+VERSION = "1.5"
 
-def main() -> None:
-    # 启动：文件 → 内存里的 list[Dish]（文件不存在会自动建种子数据）
-    dishes = storage.load_dishes()
 
-    # 把「保存」这个动作作为参数传给界面层（依赖注入）。
-    # 界面层只负责调用 save(新的列表)，完全不知道数据最终写去了哪里。
-    ui.run(dishes, storage.save_dishes)
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """解析命令行参数。单独抽出来是为了能在测试里直接调用它。"""
+    parser = argparse.ArgumentParser(
+        prog="food-manager",
+        description="Food Manager - command line dish management (course team project).",
+    )
+    parser.add_argument(
+        "--data",
+        type=Path,
+        default=storage.DATA_FILE,
+        metavar="PATH",
+        help="path of the JSON data file (default: data/dishes.json)",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"Food Manager {VERSION}",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(argv)
+
+    # 启动第一行就告诉用户数据到底存在哪儿：出问题时不用猜程序读的是哪个文件
+    dishes = storage.load_dishes(args.data)
+    print(f"  data file: {args.data}  ({len(dishes)} dishes)")
+
+    # 把「保存到哪一个文件」绑定进保存函数，再交给界面层（依赖注入）。
+    # 这样 ui 依旧只负责调用 save(新的列表)，完全不知道数据写去了哪里。
+    ui.run(dishes, partial(storage.save_dishes, path=args.data), version=VERSION)
 
 
 if __name__ == "__main__":

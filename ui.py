@@ -17,6 +17,8 @@ from __future__ import annotations
 import os
 import sys
 import unicodedata
+from dataclasses import replace
+from pathlib import Path
 from typing import Callable
 
 import service
@@ -394,6 +396,36 @@ def delete_flow(dishes: list[Dish], save: SaveFn) -> list[Dish]:
     return updated
 
 
+def toggle_available_flow(dishes: list[Dish], save: SaveFn) -> list[Dish]:
+    """把一道菜在「在售 / 售罄」之间切换。
+
+    为什么单独做一个流程：编辑流程要把所有字段重填一遍，
+    只想标一句「今天卖完了」却要一路按回车，用起来很别扭。
+    这里只问 id、确认一次，剩下的交给 service.update_dish。
+
+    Dish 是 dataclass，可以直接改字段；但 dataclasses.replace 会造一个新对象，
+    既不会偷偷改掉调用方手里的旧列表，又会让 __post_init__ 的校验照常跑一遍。
+    """
+    print(paint("\n--- Toggle sold out ---", Color.BOLD))
+    dish_id = ask_int("Dish ID: ", minimum=1)
+    target = service.find_by_id(dishes, dish_id)
+    if target is None:
+        error(f"No dish with ID {dish_id}.")
+        return dishes
+
+    show_detail(target)
+    new_state = not target.available
+    label = "back in stock" if new_state else "sold out"
+    if not ask_yes_no(f"Mark as {label}?", default=True):
+        info("Cancelled.")
+        return dishes
+
+    updated = service.update_dish(dishes, replace(target, available=new_state))
+    save(updated)
+    ok(f"#{target.id} {target.name} is now {label}")
+    return updated
+
+
 def search_flow(dishes: list[Dish]) -> None:
     print(paint("\n--- Search (name / description / category / tags) ---", Color.BOLD))
     keyword = ask_text("Keyword (space separated): ")
@@ -412,16 +444,24 @@ def filter_flow(dishes: list[Dish]) -> None:
     min_price = ask_float("Min price")
     max_price = ask_float("Max price")
     max_spicy = ask_int("Max spicy level (0-3)", minimum=0, maximum=3)
+    min_rating = ask_float("Min rating (1-5)", minimum=1.0)
     available_only = ask_yes_no("Available only?", default=False)
 
-    hits = service.filter_dishes(
-        dishes,
-        category=category,
-        min_price=min_price,
-        max_price=max_price,
-        max_spicy=max_spicy,
-        available_only=available_only,
-    )
+    # service 会在「最低价 > 最高价」时抛 ValueError。界面层的责任是
+    # 把它翻译成一句人话，而不是让异常一路冒到顶层把程序炸掉。
+    try:
+        hits = service.filter_dishes(
+            dishes,
+            category=category,
+            min_price=min_price,
+            max_price=max_price,
+            max_spicy=max_spicy,
+            min_rating=min_rating,
+            available_only=available_only,
+        )
+    except ValueError as exc:
+        error(str(exc))
+        return
     print()
     info(f"Matched {len(hits)} dish(es):")
     show_table(hits)
@@ -469,8 +509,16 @@ def random_flow(dishes: list[Dish]) -> None:
 
 
 def export_csv_flow(dishes: list[Dish]) -> None:
-    name = ask_text("File name [dishes.csv]: ", "dishes.csv")
-    path = storage.DATA_DIR / name
+    if not dishes:
+        warn("Nothing to export, cancelled.")
+        return
+
+    raw = ask_text("File name [dishes.csv]: ", "dishes.csv")
+    # 只打 "menu" 时补上 .csv：没有后缀的文件双击打不开，用户会以为导出失败
+    name = raw if raw.lower().endswith(".csv") else raw + ".csv"
+    path = Path(name)
+    if not path.is_absolute():
+        path = storage.DATA_DIR / path  # 相对名字统一落到 data/ 下，便于找
     storage.export_csv(dishes, path)
     ok(f"Exported {len(dishes)} dishes to: {path}")
 
@@ -479,11 +527,12 @@ def export_csv_flow(dishes: list[Dish]) -> None:
 # 五、菜单与主循环
 # ============================================================
 
-def print_banner() -> None:
+def print_banner(version: str = "") -> None:
     line = "=" * 52
+    title = f"           Food Manager  v{version}" if version else "           Food Manager"
     print()
     print(paint("  " + line, Color.CYAN))
-    print(paint("           Food Manager  v1.4", Color.BOLD + Color.CYAN))
+    print(paint(title, Color.BOLD + Color.CYAN))
     print(paint("  " + line, Color.CYAN))
 
 
@@ -499,6 +548,7 @@ MENU_ITEMS = [
     ("8", "Statistics"),
     ("9", "Random pick"),
     ("10", "Export CSV"),
+    ("11", "Toggle sold out"),
     ("0", "Exit"),
 ]
 
@@ -511,9 +561,9 @@ def print_menu() -> None:
     print(paint("  " + "=" * 52, Color.CYAN))
 
 
-def run(dishes: list[Dish], save: SaveFn) -> None:
+def run(dishes: list[Dish], save: SaveFn, *, version: str = "") -> None:
     """反复显示菜单并分发操作，直到用户选择 0（评分表里的 Repeating App Menu）。"""
-    print_banner()
+    print_banner(version)
     while True:
         print_menu()
         choice = input("  Select: ").strip()
@@ -538,10 +588,12 @@ def run(dishes: list[Dish], save: SaveFn) -> None:
             random_flow(dishes)
         elif choice == "10":
             export_csv_flow(dishes)
+        elif choice == "11":
+            dishes = toggle_available_flow(dishes, save)
         elif choice == "0":
             print(paint("\n  Goodbye!", Color.GREEN))
             return
         else:
-            error("Invalid option, enter 0-10.")
+            error("Invalid option, enter 0-11.")
 
         input(paint("\n  Press Enter to continue...", Color.DIM))
