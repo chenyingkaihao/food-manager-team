@@ -106,9 +106,16 @@ class TestFilter(unittest.TestCase):
         result = filter_dishes(make_dishes(), category="粤菜", max_price=50, available_only=True)
         self.assertEqual([d.id for d in result], [2])
 
-    def test_条件互相矛盾时返回空列表(self):
-        result = filter_dishes(make_dishes(), min_price=100, max_price=10)
+    def test_条件互不满足时返回空列表(self):
+        # 条件各自合法、只是没有菜同时满足 —— 这种情况仍然返回空列表
+        result = filter_dishes(make_dishes(), category="湘菜", available_only=True)
         self.assertEqual(result, [])
+
+    def test_价格区间填反时改为抛异常(self):
+        # 行为变更（本次 PR）：区间填反属于「调用方写错」，不再静默返回空列表。
+        # 原来的断言是 assertEqual(result, [])，会让人误以为「店里确实没有这个价位的菜」。
+        with self.assertRaises(ValueError):
+            filter_dishes(make_dishes(), min_price=100, max_price=10)
 
     def test_不存在的分类返回空列表(self):
         self.assertEqual(filter_dishes(make_dishes(), category="火星菜"), [])
@@ -224,6 +231,84 @@ class TestRandomDish(unittest.TestCase):
         first = random_dish(make_dishes(), _random.Random(42))
         second = random_dish(make_dishes(), _random.Random(42))
         self.assertEqual(first.id, second.id)
+
+
+class TestFilterByRating(unittest.TestCase):
+    """新增的 min_rating 参数：评分下限（闭区间）。"""
+
+    def test_评分下限是闭区间(self):
+        # 4.6 分的那道菜必须留下，否则「不低于 4.6」就名不副实
+        ids = [d.id for d in filter_dishes(make_dishes(), min_rating=4.6)]
+        self.assertEqual(ids, [1, 3, 4])
+
+    def test_评分下限等于最低分时全部命中(self):
+        self.assertEqual(len(filter_dishes(make_dishes(), min_rating=4.5)), 4)
+
+    def test_评分下限高于所有菜时返回空(self):
+        self.assertEqual(filter_dishes(make_dishes(), min_rating=5.0), [])
+
+    def test_评分与在售条件同时生效(self):
+        # 3 号评分够但停售，应该被 available_only 过滤掉
+        ids = [d.id for d in filter_dishes(
+            make_dishes(), min_rating=4.6, available_only=True)]
+        self.assertEqual(ids, [1, 4])
+
+
+class TestFilterArgumentCheck(unittest.TestCase):
+    """参数写错要立刻报错，不能静默返回空列表。"""
+
+    def test_价格区间填反时抛异常(self):
+        with self.assertRaises(ValueError):
+            filter_dishes(make_dishes(), min_price=50, max_price=20)
+
+    def test_价格区间上下相同是合法的(self):
+        ids = [d.id for d in filter_dishes(make_dishes(), min_price=28, max_price=28)]
+        self.assertEqual(ids, [1])
+
+    def test_只给一个边界不报错(self):
+        self.assertEqual(len(filter_dishes(make_dishes(), max_price=30)), 2)
+
+
+class TestSearchAdvanced(unittest.TestCase):
+    """带引号的短语、以及 -排除词 两种查询语法。"""
+
+    def test_引号把带空格的菜名锁成一个整体(self):
+        dishes = [
+            Dish(1, "Sweet and Sour Pork", "Northeastern", 38, 0, 4.3, True, [], "crisp"),
+            Dish(2, "Sour Cream Cake", "Western", 26, 0, 4.1, True, [], "soft"),
+        ]
+        # "and Sour" 在 1 号菜名里连续出现，在 2 号里没有
+        self.assertEqual([d.id for d in search_dishes(dishes, '"and Sour"')], [1])
+        # 顺序反过来就不再是同一段连续文本
+        self.assertEqual(search_dishes(dishes, '"Sour and"'), [])
+
+    def test_引号里的词仍然不区分大小写(self):
+        dishes = [Dish(1, "Har Gow", "Cantonese", 22, 0, 4.9, True, [], "shrimp")]
+        self.assertEqual(len(search_dishes(dishes, '"har gow"')), 1)
+
+    def test_排除词把命中项剔除(self):
+        # "辣" 命中 1 号和 3 号；-鲜辣 把 3 号剔除
+        self.assertEqual([d.id for d in search_dishes(make_dishes(), "辣 -鲜辣")], [1])
+
+    def test_只写排除词时返回没被排除的全部(self):
+        self.assertEqual([d.id for d in search_dishes(make_dishes(), "-粤菜")], [1, 3, 4])
+
+    def test_排除词全命中时返回空(self):
+        self.assertEqual(search_dishes(make_dishes(), "招牌 -招牌"), [])
+
+    def test_只剩一个减号时当作普通关键字(self):
+        # "-" 后面没内容，不该被当成排除词，也不该崩
+        self.assertEqual(search_dishes(make_dishes(), "-"), [])
+
+    def test_拆词函数保留引号内的空格(self):
+        from service import _split_terms
+
+        self.assertEqual(_split_terms('a "b c"'), ["a", "b c"])
+
+    def test_引号不配对时按整段处理不报错(self):
+        from service import _split_terms
+
+        self.assertEqual(_split_terms('a "b c'), ["a", "b c"])
 
 
 if __name__ == "__main__":
