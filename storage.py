@@ -16,6 +16,7 @@ from __future__ import annotations
 import csv
 import json
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -115,7 +116,17 @@ def load_dishes(path: Path = DATA_FILE) -> list[Dish]:
     return dishes
 
 
-def save_dishes(dishes: list[Dish], path: Path = DATA_FILE) -> None:
+def backup_path(path: Path = DATA_FILE) -> Path:
+    """上一版数据文件的备份路径：`dishes.json` → `dishes.json.prev`。
+
+    单独成一个函数而不是散落在两处写字符串拼接——命名规则只写一遍，
+    测试、以后的「恢复上一版」功能都调用它，改规则时不会漏改。
+    """
+    path = Path(path)
+    return path.with_name(path.name + ".prev")
+
+
+def save_dishes(dishes: list[Dish], path: Path = DATA_FILE, *, keep_backup: bool = False) -> None:
     """list[Dish] → 文件（原子写入）。
 
     为什么不直接 open(path, "w") 往目标文件里写？
@@ -124,11 +135,20 @@ def save_dishes(dishes: list[Dish], path: Path = DATA_FILE) -> None:
       1. 先写一个同目录下的临时文件；
       2. 写成功、并且刷到磁盘之后，再用 os.replace 一步替换目标文件。
     os.replace 在同一个磁盘上是原子操作，所以目标文件要么是旧的完整版，要么是新的完整版。
+
+    keep_backup=True 时，覆盖前会把「上一版」复制一份到 `dishes.json.prev`。
+    原子写入防的是「写一半断电」，防不了「改错了想退回上一版」——
+    后者是人为失误，只能靠多留一份旧文件。默认关闭，保持原有调用行为不变。
     """
     path = Path(path)
 
     # parents=True：data/ 目录不存在就自动建；exist_ok=True：已存在不报错
     path.parent.mkdir(parents=True, exist_ok=True)
+
+    # 备份必须在替换之前做：替换之后 path 里已经是新内容了。
+    # 只留一份 .prev，每次被新的上一版覆盖，目录里不会越攒越多。
+    if keep_backup and path.exists():
+        shutil.copy2(path, backup_path(path))
 
     # 对象列表 → 字典列表（json 只认识 dict/list/str/int/float/bool/None）
     data = [dish.to_dict() for dish in dishes]

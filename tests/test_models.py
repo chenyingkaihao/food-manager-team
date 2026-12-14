@@ -6,7 +6,7 @@
 
 import unittest
 
-from models import Dish
+from models import MAX_DESC_LEN, MAX_NAME_LEN, MAX_PRICE, Dish
 
 
 def make_dish(**overrides) -> Dish:
@@ -69,6 +69,25 @@ class TestDishValid(unittest.TestCase):
         self.assertEqual(dish.rating, 5.0)
         self.assertTrue(dish.available)
 
+    # ---------- 上限与标签整理（本次新增的校验规则） ----------
+
+    def test_标签会去重且保留第一次出现的写法(self):
+        dish = make_dish(tags=["Tofu", "tofu", "  Tofu  ", "spicy", ""])
+        self.assertEqual(dish.tags, ["Tofu", "spicy"])
+
+    def test_简介会去掉首尾空格(self):
+        dish = make_dish(desc="  麻辣鲜香  ")
+        self.assertEqual(dish.desc, "麻辣鲜香")
+
+    def test_价格上限值本身合法(self):
+        dish = make_dish(price=MAX_PRICE)
+        self.assertEqual(dish.price, MAX_PRICE)
+
+    def test_菜名和简介长度上限值本身合法(self):
+        dish = make_dish(name="菜" * MAX_NAME_LEN, desc="x" * MAX_DESC_LEN)
+        self.assertEqual(len(dish.name), MAX_NAME_LEN)
+        self.assertEqual(len(dish.desc), MAX_DESC_LEN)
+
 
 class TestDishInvalid(unittest.TestCase):
     """非法输入必须抛 ValueError —— 这是「Data Class Validation」的核心。"""
@@ -99,6 +118,18 @@ class TestDishInvalid(unittest.TestCase):
     def test_from_dict_缺少必填字段会抛_KeyError(self):
         with self.assertRaises(KeyError):
             Dish.from_dict({"name": "没有 id"})
+
+    def test_价格超过上限会抛异常(self):
+        with self.assertRaises(ValueError):
+            make_dish(price=MAX_PRICE + 0.01)
+
+    def test_菜名超过长度上限会抛异常(self):
+        with self.assertRaises(ValueError):
+            make_dish(name="菜" * (MAX_NAME_LEN + 1))
+
+    def test_简介超过长度上限会抛异常(self):
+        with self.assertRaises(ValueError):
+            make_dish(desc="x" * (MAX_DESC_LEN + 1))
 
 
 if __name__ == "__main__":
