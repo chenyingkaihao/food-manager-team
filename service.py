@@ -59,13 +59,25 @@ def filter_dishes(
     min_price: float | None = None,
     max_price: float | None = None,
     max_spicy: int | None = None,
+    min_rating: float | None = None,
     available_only: bool = False,
 ) -> list[Dish]:
     """组合筛选：多个条件同时生效（AND 关系）。
 
     用关键字参数（* 后面那些）是为了调用时写清楚每个值是什么，
     避免 filter_dishes(dishes, None, 20, 50) 这种一眼看不懂的调用。
+
+    价格和评分都是「闭区间」：等于边界值也算命中（min_price=28 能筛到 28 元的菜）。
+
+    如果 min_price > max_price 直接抛 ValueError，而不是返回空列表：
+    这是调用方填错了，静默返回空表格只会让人以为「店里没有这种菜」，
+    排查方向全错。
     """
+    if min_price is not None and max_price is not None and min_price > max_price:
+        raise ValueError(
+            f"min_price ({min_price}) cannot be greater than max_price ({max_price})"
+        )
+
     result: list[Dish] = []
     for dish in dishes:
         if category is not None and dish.category != category:
@@ -76,10 +88,40 @@ def filter_dishes(
             continue
         if max_spicy is not None and dish.spicy > max_spicy:
             continue  # 「最高辣度 1」= 只要不辣和微辣
+        if min_rating is not None and dish.rating < min_rating:
+            continue  # 「评分不低于 4.5」= 4.5 分及以上
         if available_only and not dish.available:
             continue
         result.append(dish)
     return result
+
+
+def _split_terms(keyword: str) -> list[str]:
+    """把查询串拆成词：空格分词，但双引号里的空格不拆。
+
+    'spicy "chilli fish"' → ['spicy', 'chilli fish']
+
+    引号只用来「保护空格」，本身不参与匹配 —— 这样带空格的菜名
+    （Sweet & Sour Pork 这种）也能被当成一个整体短语搜。
+    引号不配对时（用户只打了一个 "），剩下的部分整体当作一个词，
+    不抛异常：搜索框里输错不该让程序崩。
+    """
+    terms: list[str] = []
+    buffer: list[str] = []
+    in_quotes = False
+    for char in keyword:
+        if char == '"':
+            in_quotes = not in_quotes
+            continue
+        if char.isspace() and not in_quotes:
+            if buffer:
+                terms.append("".join(buffer))
+                buffer = []
+            continue
+        buffer.append(char)
+    if buffer:
+        terms.append("".join(buffer))
+    return terms
 
 
 def search_dishes(dishes: list[Dish], keyword: str) -> list[Dish]:
@@ -88,12 +130,16 @@ def search_dishes(dishes: list[Dish], keyword: str) -> list[Dish]:
     规则：
       - 关键字按空格拆成多个词，必须「全部命中」才算找到（AND），
         例如输入 "川菜 豆腐"，两道条件都满足的菜才返回；
+      - 双引号把带空格的词锁成一个整体：`"chilli fish"` 只匹配连在一起出现的文本；
+      - 词前加 `-` 表示排除：`chicken -peanut` = 有 chicken 但没有 peanut；
+      - 只写排除词时返回「没被排除的全部」，一个词都没写才返回空列表；
       - 命中范围是菜名、简介、分类、标签这些「人可能记得的信息」；
       - 用 casefold() 统一大小写，它比 lower() 对非英文字符处理得更彻底。
     """
-    # 先拆词，再统一小写；空关键字直接返回空列表
-    keywords = [word.casefold() for word in keyword.split()]
-    if not keywords:
+    terms = _split_terms(keyword)
+    include = [term.casefold() for term in terms if not term.startswith("-")]
+    exclude = [term[1:].casefold() for term in terms if term.startswith("-") and len(term) > 1]
+    if not include and not exclude:
         return []
 
     hits: list[Dish] = []
@@ -101,8 +147,12 @@ def search_dishes(dishes: list[Dish], keyword: str) -> list[Dish]:
         # 把这道菜所有可搜索的文字拼成一整段，只搜索一次
         text = " ".join([dish.name, dish.desc, dish.category, *dish.tags]).casefold()
         # all(...)：每个关键字都在这段文字里出现过（子串匹配，不要求从头或整词）
-        if all(word in text for word in keywords):
-            hits.append(dish)
+        if not all(word in text for word in include):
+            continue
+        # any(...)：命中任意一个排除词就整条丢掉
+        if any(word in text for word in exclude):
+            continue
+        hits.append(dish)
     return hits
 
 
